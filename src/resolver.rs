@@ -166,7 +166,7 @@ fn pid_for_socket_inode(inode:u32) -> Option<u32> {
                 if link.to_str().unwrap() == &seeking {
                     match path.components().nth(2).unwrap().as_os_str().to_str() {
                         Some(str) => return Some(str.parse::<u32>().unwrap()),
-                        None => panic!("Failed to parse {:?}", link)
+                        None => panic!("Failed to parse/b {:?}", link)
                     };
                 }
             }
@@ -213,7 +213,11 @@ fn extract_hex_ip_port_inode(line:&str) -> (String, u32) {
                 Err(err) => panic!("{}", err)
             }
         }
-        _ => panic!("Failed to parse [{}]", &line)
+        //_ => panic!("Failed to parse [{}]", &line)
+        _ => { 
+          log(format!("Failed to parse/a [{}]", &line));
+          ("?".to_string(), 0)
+        }
     }
 }
 
