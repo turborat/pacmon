@@ -11,7 +11,7 @@ use etherparse::InternetSlice::Ipv6;
 use etherparse::NetSlice::Ipv4;
 use etherparse::SlicedPacket;
 use etherparse::TransportSlice::{Tcp, Udp};
-use pcap::{Capture, Device, Packet};
+use ::pcap::{Capture, Device, Packet};
 
 use crate::etc::log;
 use crate::pacdat::{Dir, PacDat};
