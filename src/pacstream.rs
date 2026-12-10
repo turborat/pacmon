@@ -2,10 +2,9 @@ use std::net::IpAddr;
 use std::time::{Duration, UNIX_EPOCH};
 
 use chrono::{DateTime, Utc};
-use etherparse::IpNumber;
 
 use crate::etc;
-use crate::pacdat::{Dir, PacDat};
+use crate::pacdat::{Dir, PacDat, Proto};
 use crate::resolver::Resolver;
 
 #[derive(Clone)]
@@ -30,7 +29,7 @@ pub struct PacStream {
     pub ts_last: DateTime<Utc>,
     pub foreign: bool,              // foreign = from another local host
     pub local_traffic: bool,        // is the traffic just on our subnet
-    pub ip_number: IpNumber,
+    pub proto: Proto,
     pub packets_in: u64,
     pub packets_out: u64
 }
@@ -63,7 +62,7 @@ impl PacStream {
             ts_last: pac_dat.ts,
             foreign: pac_dat.foreign.unwrap(),
             local_traffic: pac_dat.local_traffic.unwrap(),
-            ip_number: pac_dat.ip_number.unwrap(),
+            proto: pac_dat.proto.unwrap(),
             packets_in: 0,
             packets_out:0
         }
@@ -115,7 +114,7 @@ impl PacStream {
             self.proc = "this should never be displayed".to_string();
         }
         else {
-            self.pid = resolver.resolve_pid(&self.ip_number, &self.local_addr, self.local_port);
+            self.pid = resolver.resolve_pid(&self.proto, &self.local_addr, self.local_port);
             self.proc = match self.pid {
                 Some(pid) => match resolver.resolve_proc(pid) {
                     Some(proc) => proc,

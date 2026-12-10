@@ -45,10 +45,8 @@ pub fn run(args: HashSet<String>) {
         }
     }
 
-    print!("+ipdata..");
     io::stdout().flush().unwrap();
     let mut resolver = Resolver::new();
-    println!("done.\n~pcap..");
 
     let mut streams = Streams::new();
     let mut packets = 0u64;

@@ -1,5 +1,5 @@
 use std::cmp::min;
-use ncurses::{clear, COLS, LINES, refresh};
+use ncurses::{erase, COLS, LINES};
 use ui::{compute_widths, print_footer, print_matrix};
 use crate::pacstream::PacStream;
 use crate::ui;
@@ -24,13 +24,12 @@ pub(crate) fn print(ui: &mut UI, pac_vec: &Vec<PacStream>, q_depth: u64, dropped
 
     hack_widths(&mut widths);
 
-    clear();
+    erase();
 
     print_matrix(&mut matrix, &mut widths);
 
     print_footer(ui, q_depth, dropped, COLS());
 
-    refresh();
 
     ui.store_widths(&widths);
 }

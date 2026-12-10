@@ -26,6 +26,7 @@ pub struct UI {
     commands: HashMap<char,fn(&mut UI)>,
     command_info: BTreeMap<char,String>,
     redraw_requested:bool,
+    resized:bool,
     paused:bool,
     resolve:bool,
     help:bool,
@@ -45,6 +46,7 @@ impl UI {
             commands: HashMap::new(),
             command_info: BTreeMap::new(),
             redraw_requested: false,
+            resized: false,
             paused: false,
             resolve: true,
             help: false,
@@ -94,6 +96,7 @@ impl UI {
             log("resize detected".to_string());
             self.last_cols = COLS();
             self.widths.clear();
+            self.resized = true;
             return true;
         }
 
@@ -118,6 +121,12 @@ impl UI {
         let now = millitime();
         let interval = (now - self.last_draw) as u64;
 
+        // buffered redraw via wnoutrefresh()+doupdate(); clearok after resize
+        if self.resized {
+            clearok(stdscr(), true);
+            self.resized = false;
+        }
+
         if self.help {
             let pac_vec = to_stream_vec(&mut streams.by_stream, self.sort_by);
             help_mode::print(self, &pac_vec, q_depth, dropped, interval);
@@ -131,6 +140,9 @@ impl UI {
                 normal_mode::print(self, &pac_vec, q_depth, dropped, interval);
             }
         }
+
+        wnoutrefresh(stdscr());
+        doupdate();
 
         self.last_draw = millitime();
     }
@@ -183,11 +195,11 @@ fn to_stream_vec<K>(streams: &mut BTreeMap<K, PacStream>, sort_by:i64) -> Vec<Pa
 
 fn print_footer(ui:&UI, q_depth: u64, dropped: u64, cols: i32) {
     let footer = render_footer(ui, q_depth, dropped);
-    attron(A_REVERSE());
-    mvprintw(LINES() - 1, 0, &footer);
+    attron(A_REVERSE);
+    let _ = mvprintw(LINES() - 1, 0, &footer);
     pad(cols - footer.len() as i32);
-    mvprintw(LINES() - 1, cols - 12, &fmt_millis(ui.last_draw));
-    attroff(A_REVERSE());
+    let _ = mvprintw(LINES() - 1, cols - 12, &fmt_millis(ui.last_draw));
+    attroff(A_REVERSE);
 }
 
 fn print_matrix(matrix: &mut Vec<Vec<Cell>>, widths: &mut Vec<i16>) {
@@ -215,17 +227,17 @@ fn print_matrix(matrix: &mut Vec<Vec<Cell>>, widths: &mut Vec<i16>) {
             };
 
             if i == 0 {
-                attron(A_BOLD());
-                //attron(A_REVERSE());
+                attron(A_BOLD);
+                //attron(A_REVERSE);
             } else {
-                attroff(A_BOLD());
-                //attroff(A_REVERSE());
+                attroff(A_BOLD);
+                //attroff(A_REVERSE);
             }
 
-            mvprintw(y as i32, x + offset, &txt);
+            let _ = mvprintw(y as i32, x + offset, &txt);
 
             if cell.width() > *width {
-                mvprintw(y as i32, x + offset - 1, " ");
+                let _ = mvprintw(y as i32, x + offset - 1, " ");
             }
 
             x += *width as i32;

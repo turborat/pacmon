@@ -13,16 +13,29 @@ mod pcap;
 mod ipdata;
 
 fn main() {
-    check_user();
-
     let args: HashSet<String> = env::args().collect();
-    if args.contains("-h") {
-        help(); 
+    // accept both -init and --init
+    let has_arg = |a: &str| args.contains(a) || args.contains(&format!("-{a}"));
+    if has_arg("-init") {
+        match ipdata::init::init(has_arg("-l")) {
+            Ok(()) => std::process::exit(0),
+            Err(msg) => {
+                eprintln!("{}", msg);
+                std::process::exit(1);
+            }
+        }
     }
-    else if args.contains("-x") {
+
+    if args.contains("-h") {
+        help();
+    }
+
+    if args.contains("-x") {
         special_processing()
     }
+
     else {
+        check_user();
         pacmon::run(args);
     }
 }
@@ -30,7 +43,7 @@ fn main() {
 fn check_user() {
     match env::var("USER") {
         Ok(username) => if !username.eq("root") {
-            eprintln!("Pacmon does not cater to the underprivileged");
+            eprintln!("pacmon does not cater to the underprivileged");
             std::process::exit(-99);
         }
         Err(_) => {}
@@ -39,10 +52,14 @@ fn check_user() {
 
 fn help() {
     println!("options:");
-    println!("   -l     create ./pacmon.log");
-    println!("   -x     invoke addr_to_int on stdin. see code for details");
-    println!("   -h     this");
-    std::process::exit(-98);
+    println!("   -l    create ./pacmon.log");
+    println!("   -x    invoke addr_to_int on stdin. see code for details");
+    println!("   -init initialize location data from:");
+    println!("           GeoLite2-ASN-CSV_<date>.zip (required)");
+    println!("           GeoLite2-CITY-CSV_<date>.zip (required)");
+    println!("           GeoLite2-COUNTRY-CSV_<date>.zip (optional)");
+    println!("   -h    this");
+    std::process::exit(0);
 }
 
 fn special_processing() {

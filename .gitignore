@@ -17,3 +17,6 @@ target/
 /.idea
 **/pacmon.log
 /pacmon.iml
+/AppDir/
+/*.AppImage
+/.tools/

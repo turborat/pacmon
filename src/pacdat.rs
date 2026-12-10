@@ -3,7 +3,6 @@ use std::fmt::Formatter;
 use std::net::IpAddr;
 
 use chrono::{DateTime, Utc};
-use etherparse::IpNumber;
 use Dir::{In, Out};
 
 #[derive(PartialEq)]
@@ -11,10 +10,15 @@ pub enum Dir {
     In, Out
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Proto {
+    Tcp, Udp
+}
+
 pub struct PacDat {
     pub ts: DateTime<Utc>,
     pub len: Option<u32>,
-    pub ip_number: Option<IpNumber>,
+    pub proto: Option<Proto>,
     pub src_addr: Option<IpAddr>,
     pub dst_addr: Option<IpAddr>,
     pub src_port: Option<u16>,
@@ -26,7 +30,7 @@ pub struct PacDat {
 
 #[derive(Ord, PartialOrd, Eq, PartialEq)]
 pub struct StreamKey {
-    ip_number: IpNumber,
+    proto: Proto,
     addr1: IpAddr,
     port1: u16,
     addr2: IpAddr,
@@ -37,7 +41,7 @@ impl PacDat {
     pub fn key(&self) -> StreamKey {
         if self.src_addr.unwrap().gt(&self.dst_addr.unwrap()) {
             StreamKey {
-                ip_number: self.ip_number.unwrap(),
+                proto: self.proto.unwrap(),
                 addr1: self.src_addr.unwrap(),
                 port1: self.src_port.unwrap(),
                 addr2: self.dst_addr.unwrap(),
@@ -45,7 +49,7 @@ impl PacDat {
             }
         } else {
             StreamKey {
-                ip_number: self.ip_number.unwrap(),
+                proto: self.proto.unwrap(),
                 addr1: self.dst_addr.unwrap(),
                 port1: self.dst_port.unwrap(),
                 addr2: self.src_addr.unwrap(),
@@ -72,9 +76,9 @@ impl fmt::Display for PacDat {
             Out => write!(f, "<< ")
         }?;
 
-        match self.ip_number {
-            Some(IpNumber::TCP) => write!(f, "TCP ")?,
-            Some(IpNumber::UDP) => write!(f, "UDP ")?,
+        match self.proto {
+            Some(Proto::Tcp) => write!(f, "TCP ")?,
+            Some(Proto::Udp) => write!(f, "UDP ")?,
             _ => panic!()
         };
 

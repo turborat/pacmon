@@ -4,9 +4,9 @@ use std::{fs};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::sync::Mutex;
-use chrono::{DateTime, Local, NaiveDateTime, Utc};
+use chrono::{DateTime, Local, Utc};
 
-use etherparse::IpNumber;
+use crate::pacdat::Proto;
 
 pub fn mag_fmt(value: u64) -> String {
     fn scale_num(value: u64, base: u64) -> String {
@@ -32,22 +32,19 @@ pub fn mag_fmt(value: u64) -> String {
     }
 }
 
-pub fn str(ip_number: IpNumber) -> String {
-    match ip_number {
-        IpNumber::UDP => "UDP".to_string(),
-        IpNumber::TCP => "TCP".to_string(),
-        _ => panic!("{:?}", ip_number)
+pub fn str(proto: Proto) -> String {
+    match proto {
+        Proto::Udp => "UDP".to_string(),
+        Proto::Tcp => "TCP".to_string(),
     }
 }
 
-static mut LOGFILE: Mutex<Option<File>> = Mutex::new(None);
+static LOGFILE: Mutex<Option<File>> = Mutex::new(None);
 
 pub fn log(msg: String) {
-    unsafe {
-        if let Some(ref mut file) = &mut *LOGFILE.lock().unwrap() {
-            let ts = Local::now().format("%H:%M:%S%.3f");
-            writeln!(file, "{} {}", ts, msg).unwrap();
-        }
+    if let Some(ref mut file) = &mut *LOGFILE.lock().unwrap() {
+        let ts = Local::now().format("%H:%M:%S%.3f");
+        writeln!(file, "{} {}", ts, msg).unwrap();
     }
 }
 
@@ -56,12 +53,10 @@ pub fn init_logging() {
     println!(">{}", fname);
     let _ = fs::remove_file(fname);
     let file = OpenOptions::new().append(true).create(true).open(fname).unwrap();
-    unsafe {
-        match LOGFILE.lock() {
-            Ok(mut guard) => *guard = Some(file),
-            Err(err) => panic!("failed to create {}: {}", fname, err)
-        };
-    }
+    match LOGFILE.lock() {
+        Ok(mut guard) => *guard = Some(file),
+        Err(err) => panic!("failed to create {}: {}", fname, err)
+    };
 }
 
 pub fn fmt_duration(duration: Duration) -> String {
@@ -82,13 +77,10 @@ pub fn millitime() -> i64 {
 }
 
 pub fn fmt_millis(millis:i64) -> String {
-    let secs = millis / 1000;
-    let nanos = (millis % 1000) * 1_000_000;
-    #[allow(deprecated)]
-    let naive_dt = NaiveDateTime::from_timestamp(secs, nanos as u32);
-    #[allow(deprecated)]
-    let dt: DateTime<Utc> = DateTime::<Utc>::from_utc(naive_dt, Utc);
-    dt.format("%H:%M:%S%.3f").to_string()
+    DateTime::<Utc>::from_timestamp_millis(millis)
+        .unwrap()
+        .format("%H:%M:%S%.3f")
+        .to_string()
 }
 
 #[cfg(test)]

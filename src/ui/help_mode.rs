@@ -1,10 +1,10 @@
-use ncurses::{ACS_HLINE, ACS_LLCORNER, ACS_LRCORNER, ACS_ULCORNER, ACS_URCORNER, ACS_VLINE, clear, COLS, LINES, mvaddch, mvhline, mvprintw, mvvline, refresh};
+use ncurses::{erase, ACS_HLINE, ACS_LLCORNER, ACS_LRCORNER, ACS_ULCORNER, ACS_URCORNER, ACS_VLINE, COLS, LINES, mvaddch, mvhline, mvprintw, mvvline};
 use crate::etc::fmt_millis;
 use crate::pacstream::PacStream;
 use crate::ui::{speed, UI};
 
 pub(crate) fn print(ui: &UI, pac_vec: &Vec<PacStream>, q_depth: u64, dropped: u64, interval: u64) {
-    clear();
+    erase();
 
     mvaddch(0, 0, ACS_ULCORNER());
     mvhline(0, 1, ACS_HLINE(), COLS() - 2);
@@ -58,11 +58,10 @@ let bytes_sent_last: u64 = pac_vec.iter().map(|s| s.bytes_sent_last).sum();
     let y_offset = 1;
 
     for i in 0..tt.len() {
-        mvprintw(i as i32 + y_offset, x_offset, &tt[i]);
+        let _ = mvprintw(i as i32 + y_offset, x_offset, &tt[i]);
     }
 
-    mvprintw(LINES() - 1, COLS() - 13, &format!("{}", fmt_millis(ui.last_draw)));
+    let _ = mvprintw(LINES() - 1, COLS() - 13, &format!("{}", fmt_millis(ui.last_draw)));
 
-    refresh();
 }
 

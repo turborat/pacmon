@@ -14,7 +14,7 @@ use etherparse::TransportSlice::{Tcp, Udp};
 use ::pcap::{Capture, Device, Packet};
 
 use crate::etc::log;
-use crate::pacdat::{Dir, PacDat};
+use crate::pacdat::{Dir, PacDat, Proto};
 use crate::subnets::same_subnet;
 
 pub struct Pcap {
@@ -95,7 +95,7 @@ impl Pcap {
         let dt = DateTime::from_timestamp(ts.tv_sec, (ts.tv_usec * 1000) as u32).unwrap();
 
         let mut pac_dat = PacDat {
-            ts: dt, len: None, ip_number: None,
+            ts: dt, len: None, proto: None,
             src_addr: None, dst_addr: None,
             src_port: None, dst_port: None,
             dir: None, foreign: None, local_traffic: None
@@ -107,23 +107,24 @@ impl Pcap {
                     Some(Ipv4(ip_slice)) => {
                         pac_dat.src_addr = Some(V4(ip_slice.header().source_addr()));
                         pac_dat.dst_addr = Some(V4(ip_slice.header().destination_addr()));
-                        pac_dat.ip_number = Some(ip_slice.payload().ip_number);
                     }
                     Some(Ipv6(ip_slice)) => {
                         pac_dat.src_addr = Some(V6(ip_slice.header().source_addr()));
                         pac_dat.dst_addr = Some(V6(ip_slice.header().destination_addr()));
-                        pac_dat.ip_number = Some(ip_slice.payload().ip_number);
                     }
-                    None => return None
+                    None => return None,
+                    Some(_) => return None
                 };
 
                 match eth_frame.transport {
                     Some(Tcp(tcp_slice)) => {
+                        pac_dat.proto = Some(Proto::Tcp);
                         pac_dat.src_port = Some(tcp_slice.source_port());
                         pac_dat.dst_port = Some(tcp_slice.destination_port());
                         pac_dat.len = Some(tcp_slice.payload().len() as u32);
                     }
                     Some(Udp(udp_slice)) => {
+                        pac_dat.proto = Some(Proto::Udp);
                         pac_dat.src_port = Some(udp_slice.source_port());
                         pac_dat.dst_port = Some(udp_slice.destination_port());
                         pac_dat.len = Some(udp_slice.payload().len() as u32)
