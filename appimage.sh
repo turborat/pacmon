@@ -1,9 +1,8 @@
 #!/bin/sh
-# build pacmon-<arch>.AppImage: release binary + bundled csvs + libs
+# build pacmon (AppImage): release binary + bundled csvs + libs
 # run from the project root
 set -eu
 
-arch=$(uname -m)
 tools=.tools
 mkdir -p "$tools"
 
@@ -88,7 +87,7 @@ mkdir -p "$appdir/usr/share/pacmon"
 cp "$csvdir/corps.csv" "$csvdir/locations.csv" "$appdir/usr/share/pacmon/"
 ln -sf usr/share/icons/hicolor/256x256/apps/pacmon.png "$appdir/.DirIcon"
 
-out="pacmon-$arch.AppImage"
+out="pacmon"
 "$tools/appimagetool-x86_64.AppImage" "$appdir" "$workdir/$out"
 cp "$workdir/$out" "$out"
 chmod +x "$out"
