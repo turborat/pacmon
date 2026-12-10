@@ -37,13 +37,29 @@ pub fn run(args: HashSet<String>) {
     }
 
     let mut interfaces = BTreeSet::new();
-    let dev = Device::lookup().unwrap().unwrap();
-    for addr in &dev.addresses {
-        if addr.addr.is_ipv4() {
-            log(format!("snooping {:?} / {:?} (IPv4 only)", addr.addr, addr.netmask.unwrap()));
-            interfaces.insert((addr.addr, addr.netmask.unwrap()));
+    let devs = Device::list().unwrap();
+    for dev in &devs {
+        for addr in &dev.addresses {
+            if addr.addr.is_ipv4() {
+                log(format!("snooping {} {:?} / {:?} (IPv4 only)", dev.name, addr.addr, addr.netmask.unwrap()));
+                interfaces.insert((addr.addr, addr.netmask.unwrap()));
+            }
         }
     }
+    // capture on "any" only: one thread sees every interface (incl. lo)
+    // nb: other os's might not have "any"
+    let dev = match devs.into_iter().find(|d| d.name == "any") {
+        Some(dev) => dev,
+        None => {
+            let dev = Device::lookup().unwrap().unwrap();
+            let msg = format!("\"any\" device not found, using first device {}", dev.name);
+            log(msg.clone());
+            println!("{}", msg);
+            io::stdout().flush().unwrap();
+            std::thread::sleep(Duration::from_secs(1));
+            dev
+        }
+    };
 
     io::stdout().flush().unwrap();
     let mut resolver = Resolver::new();

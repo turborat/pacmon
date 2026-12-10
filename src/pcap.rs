@@ -11,7 +11,7 @@ use etherparse::InternetSlice::Ipv6;
 use etherparse::NetSlice::Ipv4;
 use etherparse::SlicedPacket;
 use etherparse::TransportSlice::{Tcp, Udp};
-use ::pcap::{Capture, Device, Packet};
+use ::pcap::{Capture, Device, Linktype, Packet};
 
 use crate::etc::log;
 use crate::pacdat::{Dir, PacDat, Proto};
@@ -49,11 +49,12 @@ impl Pcap {
         // this seems to not konk out when we are eg making a fast transfer.
         let mut cap = Capture::from_device(dev).unwrap()
             .promisc(true).immediate_mode(true).buffer_size(1000*1000*1000).open().unwrap();
+        let linktype = cap.get_datalink();
 
         loop {
             match cap.next_packet() {
                 Ok(packet) => {
-                    match Pcap::parse(packet) {
+                    match Pcap::parse(packet, linktype) {
                         Some(pac_dat) => {
                             match tx.send(pac_dat) {
                                 Ok(_) => q_depth.fetch_add(1, Ordering::Relaxed),
@@ -90,7 +91,7 @@ impl Pcap {
         &self.rx
     }
 
-    fn parse(packet: Packet) -> Option<PacDat> {
+    fn parse(packet: Packet, linktype: Linktype) -> Option<PacDat> {
         let ts = packet.header.ts;
         let dt = DateTime::from_timestamp(ts.tv_sec, (ts.tv_usec * 1000) as u32).unwrap();
 
@@ -101,7 +102,14 @@ impl Pcap {
             dir: None, foreign: None, local_traffic: None
         };
 
-        match SlicedPacket::from_ethernet(&packet) {
+        // "any" uses Linux cooked framing (SLL or SLL2), not Ethernet;
+        // etherparse has no SLL2, so strip its 20-byte header and parse IP
+        let sliced = match linktype {
+            Linktype::LINUX_SLL => SlicedPacket::from_linux_sll(&packet),
+            Linktype::LINUX_SLL2 if packet.len() >= 20 => SlicedPacket::from_ip(&packet[20..]),
+            _ => SlicedPacket::from_ethernet(&packet),
+        };
+        match sliced {
             Ok(eth_frame) => {
                 match eth_frame.net {
                     Some(Ipv4(ip_slice)) => {
@@ -132,7 +140,7 @@ impl Pcap {
                     _ => return None
                 }
             }
-            Err(err) => panic!("{}", err)
+            Err(_) => return None
         }
 
         Some(pac_dat)
