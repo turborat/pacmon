@@ -1,4 +1,4 @@
-// -init: rebuild corps.csv and locations.csv in ~/.pacmon from
+// -init: rebuild corps and locs in ~/.pacmon from
 // GeoLite2 CSV zip archives located anywhere under the current directory.
 //
 // * discovery is recursive and ignores date suffixes (_YYYYMMDD etc.) in
@@ -130,12 +130,12 @@ pub fn init(logging: bool) -> Result<(), String> {
     std::fs::create_dir_all(&out_dir)
         .map_err(|e| format!("cannot create {}: {}", out_dir.display(), e))?;
     report(format!(
-        "writing corps.csv and locations.csv to ~/.pacmon ({})",
+        "writing corps and locs to ~/.pacmon ({})",
         out_dir.display()
     ));
 
-    let corps_tmp = tmp_path(&out_dir, "corps.csv");
-    let locations_tmp = tmp_path(&out_dir, "locations.csv");
+    let corps_tmp = tmp_path(&out_dir, "corps");
+    let locations_tmp = tmp_path(&out_dir, "locs");
     let result = (|| -> Result<(), String> {
         build_locations(&city_zip, country_zip.as_deref(), &locations_tmp, &mut stats)?;
         build_corps(&asn_zip, &corps_tmp, &mut stats)?;
@@ -147,8 +147,8 @@ pub fn init(logging: bool) -> Result<(), String> {
         return Err(e);
     }
 
-    install(&corps_tmp, &out_dir.join("corps.csv"))?;
-    install(&locations_tmp, &out_dir.join("locations.csv"))?;
+    install(&corps_tmp, &out_dir.join("corps"))?;
+    install(&locations_tmp, &out_dir.join("locs"))?;
 
     report("summary of inconsistencies (category = count):".to_string());
     if stats.counts.is_empty() {
@@ -172,16 +172,16 @@ pub fn init(logging: bool) -> Result<(), String> {
     let (mut loc_written, mut loc_skipped) = (0u64, 0u64);
     for (flow, f) in &stats.flows {
         log(format!("  {}: processed={} written={} skipped={}", flow, f.processed, f.written, f.skipped));
-        if flow.ends_with("-> corps.csv") {
+        if flow.ends_with("-> corps") {
             corps_written += f.written;
             corps_skipped += f.skipped;
-        } else if flow.ends_with("-> locations.csv") {
+        } else if flow.ends_with("-> locs") {
             loc_written += f.written;
             loc_skipped += f.skipped;
         }
     }
-    report_out(format!("wrote {} entries to corps.csv (skipped {})", corps_written, corps_skipped));
-    report_out(format!("wrote {} entries to locations.csv (skipped {})", loc_written, loc_skipped));
+    report_out(format!("wrote {} entries to corps (skipped {})", corps_written, corps_skipped));
+    report_out(format!("wrote {} entries to locs (skipped {})", loc_written, loc_skipped));
     Ok(())
 }
 
@@ -525,11 +525,11 @@ fn build_corps(zip_path: &Path, out_tmp: &Path, stats: &mut Stats) -> Result<(),
 
     for (want, fam) in [("geolite2-asn-blocks-ipv4", "IPv4"), ("geolite2-asn-blocks-ipv6", "IPv6")] {
         let entry = find_entry(&names, want, zip_path, stats).ok_or_else(|| {
-            format!("required entry {} not found in {}; cannot build corps.csv", want, rel_path(zip_path))
+            format!("required entry {} not found in {}; cannot build corps", want, rel_path(zip_path))
         })?;
         used.insert(entry.clone());
-        report(format!("corps.csv <- {} entry {}", rel_path(zip_path), entry));
-        stats.begin_flow(format!("{} entry {} -> corps.csv", rel_path(zip_path), entry));
+        report(format!("corps <- {} entry {}", rel_path(zip_path), entry));
+        stats.begin_flow(format!("{} entry {} -> corps", rel_path(zip_path), entry));
 
         let zipfile = archive.by_name(&entry).map_err(|e| format!("cannot open entry {} in {}: {}", entry, rel_path(zip_path), e))?;
         let mut reader = BufReader::with_capacity(1 << 20, zipfile);
@@ -581,7 +581,7 @@ fn build_corps(zip_path: &Path, out_tmp: &Path, stats: &mut Stats) -> Result<(),
     }
     w.flush().map_err(|e| format!("write {}: {}", rel_path(out_tmp), e))?;
     report_ignored(&names, &used, zip_path, stats);
-    report(format!("corps.csv rows written: {}", written));
+    report(format!("corps rows written: {}", written));
     stats.inc("corps-rows-written");
     Ok(())
 }
@@ -720,7 +720,7 @@ fn load_country_fallback(
         .cloned();
     if let Some(entry) = chosen {
         used.insert(entry.clone());
-        stats.begin_flow(format!("{} entry {} -> country fallback dictionary (locations.csv)", rel_path(zip_path), entry));
+        stats.begin_flow(format!("{} entry {} -> country fallback dictionary (locs)", rel_path(zip_path), entry));
         let loaded_res = load_places(&mut archive, zip_path, &entry, stats);
         stats.end_flow();
         let loaded = loaded_res?;
@@ -762,7 +762,7 @@ fn build_locations(
     loc_entries.sort();
     if loc_entries.is_empty() {
         return Err(format!(
-            "no City-Locations entry found in {}; cannot build locations.csv",
+            "no City-Locations entry found in {}; cannot build locs",
             rel_path(city_zip_path)
         ));
     }
@@ -779,7 +779,7 @@ fn build_locations(
             e
         });
     used.insert(primary_entry.clone());
-    stats.begin_flow(format!("{} entry {} -> places dictionary (locations.csv)", rel_path(city_zip_path), primary_entry));
+    stats.begin_flow(format!("{} entry {} -> places dictionary (locs)", rel_path(city_zip_path), primary_entry));
     let places_res = load_places(&mut archive, city_zip_path, &primary_entry, stats);
     stats.end_flow();
     let places = places_res?;
@@ -813,11 +813,11 @@ fn build_locations(
 
     for (want, fam) in [("geolite2-city-blocks-ipv4", "IPv4"), ("geolite2-city-blocks-ipv6", "IPv6")] {
         let entry = find_entry(&names, want, city_zip_path, stats).ok_or_else(|| {
-            format!("required entry {} not found in {}; cannot build locations.csv", want, rel_path(city_zip_path))
+            format!("required entry {} not found in {}; cannot build locs", want, rel_path(city_zip_path))
         })?;
         used.insert(entry.clone());
-        report(format!("locations.csv <- {} entry {}", rel_path(city_zip_path), entry));
-        stats.begin_flow(format!("{} entry {} -> locations.csv", rel_path(city_zip_path), entry));
+        report(format!("locs <- {} entry {}", rel_path(city_zip_path), entry));
+        stats.begin_flow(format!("{} entry {} -> locs", rel_path(city_zip_path), entry));
 
         let zipfile = archive
             .by_name(&entry)
@@ -923,7 +923,7 @@ fn build_locations(
     }
     w.flush().map_err(|e| format!("write {}: {}", rel_path(out_tmp), e))?;
     report_ignored(&names, &used, city_zip_path, stats);
-    report(format!("locations.csv rows written: {}", written));
+    report(format!("locs rows written: {}", written));
     Ok(())
 }
 
@@ -994,8 +994,8 @@ mod tests {
         // cargo test runs with cwd = package root.
         let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         assert_eq!(rel_path(&manifest), ".");
-        assert_eq!(rel_path(&manifest.join("corps.csv")), "corps.csv");
-        assert_eq!(rel_path(Path::new("corps.csv")), "corps.csv");
+        assert_eq!(rel_path(&manifest.join("corps")), "corps");
+        assert_eq!(rel_path(Path::new("corps")), "corps");
         assert_eq!(rel_path(&manifest.join("src/ipdata/init.rs")), "src/ipdata/init.rs");
     }
 

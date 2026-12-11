@@ -1,6 +1,6 @@
 pub mod init;
 
-// Ipdata tables are corps.csv and locations.csv, (re)generated in
+// Ipdata tables are corps and locs, (re)generated in
 // ~/.pacmon by `pacmon -init` -- see init.rs.  They are loaded at
 // runtime -- see load_corps / load_locations below.
 //
@@ -144,7 +144,7 @@ fn unquote_csv_field(s: &str) -> String {
     }
 }
 
-// corps.csv: addr,prefix_len,name   ("name" may be quoted and contain commas)
+// corps: addr,prefix_len,name   ("name" may be quoted and contain commas)
 fn parse_corp_line(line: &str) -> Result<(u128, u32, String), String> {
     let mut parts = line.splitn(3, ',');
     let addr: u128 = parts.next().ok_or("missing addr")?
@@ -155,7 +155,7 @@ fn parse_corp_line(line: &str) -> Result<(u128, u32, String), String> {
     Ok((addr, prefix_len, name))
 }
 
-// locations.csv: addr,prefix_len,country,city   ("city" may be quoted and contain commas)
+// locs: addr,prefix_len,country,city   ("city" may be quoted and contain commas)
 fn parse_location_line(line: &str) -> Result<(u128, u32, String, String), String> {
     let mut parts = line.splitn(4, ',');
     let addr: u128 = parts.next().ok_or("missing addr")?
@@ -168,7 +168,7 @@ fn parse_location_line(line: &str) -> Result<(u128, u32, String, String), String
 }
 
 fn load_corps() -> BTreeMap<u128, Corp> {
-    let path = find_ipdata_file("corps.csv");
+    let path = find_ipdata_file("corps");
     let start = Instant::now();
     let file = File::open(&path)
         .unwrap_or_else(|e| panic!("failed to open {}: {}", path.display(), e));
@@ -197,7 +197,7 @@ fn load_corps() -> BTreeMap<u128, Corp> {
 }
 
 fn load_locations() -> BTreeMap<u128, Location> {
-    let path = find_ipdata_file("locations.csv");
+    let path = find_ipdata_file("locs");
     let start = Instant::now();
     let file = File::open(&path)
         .unwrap_or_else(|e| panic!("failed to open {}: {}", path.display(), e));
@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn test_parse_csv_lines() {
-        // quoted name containing a comma (real corps.csv row)
+        // quoted name containing a comma (real corps row)
         let (addr, prefix_len, name) =
             parse_corp_line("16785408,24,\"QUANTUM DATA COMMUNICATIONS, INC.\"").unwrap();
         assert_eq!(16785408, addr);

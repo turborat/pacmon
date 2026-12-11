@@ -20,5 +20,5 @@ target/
 /AppDir/
 /*.AppImage
 /.tools/
-/corps.csv
-/locations.csv
+/corps
+/locs
