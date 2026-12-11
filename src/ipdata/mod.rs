@@ -42,6 +42,7 @@ pub struct Location {
 
 impl IpData {
     pub fn new() -> Self {
+        println!("loading");
         IpData {
             corps: load_corps(),
             locations: load_locations(),
