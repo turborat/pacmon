@@ -1,4 +1,4 @@
-// -init: rebuild corps.csv and locations.csv in the project root from
+// -init: rebuild corps.csv and locations.csv in ~/.pacmon from
 // GeoLite2 CSV zip archives located anywhere under the current directory.
 //
 // * discovery is recursive and ignores date suffixes (_YYYYMMDD etc.) in
@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use zip::ZipArchive;
 
 use crate::etc::{init_logging, log};
+use crate::ipdata::pacmon_dir;
 use crate::subnets::addr_to_int;
 
 #[derive(Default)]
@@ -124,10 +125,13 @@ pub fn init(logging: bool) -> Result<(), String> {
     let asn_zip = asn_zip.ok_or_else(|| "no GeoLite2-ASN-CSV_<date>.zip found".to_string())?;
     let city_zip = city_zip.ok_or_else(|| "no GeoLite2-CITY-CSV_<date>.zip found".to_string())?;
 
-    let out_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let out_dir = pacmon_dir()
+        .ok_or_else(|| "$HOME not set; cannot determine ~/.pacmon".to_string())?;
+    std::fs::create_dir_all(&out_dir)
+        .map_err(|e| format!("cannot create {}: {}", out_dir.display(), e))?;
     report(format!(
-        "writing corps.csv and locations.csv to project root {}",
-        rel_path(&out_dir)
+        "writing corps.csv and locations.csv to ~/.pacmon ({})",
+        out_dir.display()
     ));
 
     let corps_tmp = tmp_path(&out_dir, "corps.csv");

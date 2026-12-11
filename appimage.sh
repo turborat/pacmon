@@ -7,16 +7,14 @@ arch=$(uname -m)
 tools=.tools
 mkdir -p "$tools"
 
-# csvs: cwd first, else ~
-csvdir=
-for dir in . "$HOME"; do
-    if [ -f "$dir/corps.csv" ] && [ -f "$dir/locations.csv" ]; then
-        csvdir=$dir
-        break
-    fi
-done
-if [ -z "$csvdir" ]; then
-    echo "corps.csv/locations.csv not found in cwd or \$HOME; run pacmon -init first" >&2
+# csvs: ~/.pacmon only (written there by pacmon -init)
+if [ -z "${HOME:-}" ]; then
+    echo "\$HOME not set; cannot locate ~/.pacmon" >&2
+    exit 1
+fi
+csvdir="$HOME/.pacmon"
+if [ ! -f "$csvdir/corps.csv" ] || [ ! -f "$csvdir/locations.csv" ]; then
+    echo "corps.csv/locations.csv not found in ~/.pacmon; run pacmon -init first" >&2
     exit 1
 fi
 echo "csvs from $csvdir"
