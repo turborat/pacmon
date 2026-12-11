@@ -13,9 +13,9 @@ pub mod init;
 use std::collections::BTreeMap;
 use std::env;
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::net::IpAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use crate::etc::log;
 use crate::subnets::{addr_to_int};
@@ -38,6 +38,7 @@ pub struct Location {
 
 impl IpData {
     pub fn new() -> Self {
+        println!("hello!");
         IpData {
             corps: load_corps(),
             locations: load_locations(),
@@ -66,10 +67,9 @@ impl IpData {
 }
 
 
-fn report_loaded(path: &Path, rows: usize, elapsed: Duration) {
-    let msg = format!("loaded {} ({} rows) in {} ms",
-                      path.display(), rows, elapsed.as_millis());
-    eprintln!("{}", msg);
+fn report_loaded(kind: &str, rows: usize, elapsed: Duration) {
+    let msg = format!("loaded {} {} in {} ms",
+                      rows, kind, elapsed.as_millis());
     log(msg);
 }
 
@@ -160,7 +160,7 @@ fn load_corps() -> BTreeMap<u128, Corp> {
         }
         buf.clear();
     }
-    report_loaded(&path, rows, start.elapsed());
+    report_loaded("corps", rows, start.elapsed());
     corps
 }
 
@@ -190,7 +190,7 @@ fn load_locations() -> BTreeMap<u128, Location> {
         }
         buf.clear();
     }
-    report_loaded(&path, rows, start.elapsed());
+    report_loaded("locations", rows, start.elapsed());
     locations
 }
 
