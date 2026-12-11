@@ -93,7 +93,7 @@ impl Pcap {
 
     fn parse(packet: Packet, linktype: Linktype) -> Option<PacDat> {
         let ts = packet.header.ts;
-        let dt = DateTime::from_timestamp(ts.tv_sec, (ts.tv_usec * 1000) as u32).unwrap();
+        let dt = DateTime::from_timestamp(ts.tv_sec.into(), (ts.tv_usec * 1000) as u32).unwrap();
 
         let mut pac_dat = PacDat {
             ts: dt, len: None, proto: None,
