@@ -52,8 +52,6 @@ impl IpData {
         let corps = load_corps();
         let locs = load_locations();
 
-        println!("awaiting first packet");
-
         IpData { corps, locations: locs }
     }
 

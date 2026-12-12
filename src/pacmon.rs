@@ -75,6 +75,8 @@ pub fn run(args: HashSet<String>) {
     let pcap = Pcap::new();
     pcap.start(dev);
 
+    println!("awaiting packet");
+
     loop {
         match pcap.rx().recv_timeout(Duration::from_millis(10)) {
             Ok(mut pac_dat) => {
