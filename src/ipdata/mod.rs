@@ -59,7 +59,7 @@ impl IpData {
 
     pub fn company(&self, addr:&IpAddr) -> Option<String> {
         let ip_int = addr_to_int(addr);
-        if let Some((&subnet, &ref corp)) = self.corps.range(..=ip_int).next_back() {
+        if let Some((&subnet, corp)) = self.corps.range(..=ip_int).next_back() {
             if same_subnet(ip_int, subnet, corp.bit_mask) {
               return Some(corp.name.to_string());
             } 
@@ -69,12 +69,12 @@ impl IpData {
 
     pub fn cc(&self, addr:&IpAddr) -> String {
         let ip_int = addr_to_int(addr);
-        if let Some((&subnet, &ref location)) = self.locations.range(..=ip_int).next_back() {
+        if let Some((&subnet, location)) = self.locations.range(..=ip_int).next_back() {
             if same_subnet(ip_int, subnet, location.bit_mask) {
               return location.country.to_string();
             }
         }
-        return "?".to_string(); 
+        "?".to_string()
     }
 }
 

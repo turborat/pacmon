@@ -365,7 +365,7 @@ fn entry_key(name: &str) -> String {
     stem.to_lowercase()
 }
 
-fn find_entry<'a>(names: &'a [String], want_key: &str, zip_path: &Path, stats: &mut Stats) -> Option<String> {
+fn find_entry(names: &[String], want_key: &str, zip_path: &Path, stats: &mut Stats) -> Option<String> {
     let mut hits: Vec<&String> = names.iter().filter(|n| entry_key(n) == want_key).collect();
     hits.sort();
     match hits.len() {
