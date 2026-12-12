@@ -42,11 +42,19 @@ pub struct Location {
 
 impl IpData {
     pub fn new() -> Self {
-        println!("loading");
-        IpData {
-            corps: load_corps(),
-            locations: load_locations(),
+        if pacmon_dirs().iter().any(|dir| find_ipdata_file("corps").starts_with(dir)) {
+            println!("initializing from ~/.pacmon");
         }
+        else {
+            println!("initializing");
+        }
+
+        let corps = load_corps();
+        let locs = load_locations();
+
+        println!("awaiting first packet");
+
+        IpData { corps, locations: locs }
     }
 
     pub fn company(&self, addr:&IpAddr) -> Option<String> {
@@ -102,18 +110,16 @@ fn pacmon_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-fn with_commas(n: u128) -> String {
+pub(crate) fn with_commas(n: u128) -> String {
     if n < 1000 { n.to_string() }
     else { format!("{},{:03}", with_commas(n / 1000), n % 1000) }
 }
 
-fn report_loaded(kind: &str, path: &Path, rows: usize, elapsed: Duration) {
-    let msg = format!("loaded {} {} from {} in {} ms",
-                      with_commas(rows as u128), kind, path.display(),
+fn report_loaded(kind: &str, _path: &Path, rows: usize, elapsed: Duration) {
+    let msg = format!("loaded {} {} in {} ms",
+                      with_commas(rows as u128), kind,
                       with_commas(elapsed.as_millis()));
-    if pacmon_dirs().iter().any(|dir| path.starts_with(dir)) {
-        println!("{}", msg);
-    }
+    println!("{}", msg);
     log(msg);
 }
 
@@ -229,7 +235,7 @@ fn load_locations() -> BTreeMap<u128, Location> {
         }
         buf.clear();
     }
-    report_loaded("locations", &path, rows, start.elapsed());
+    report_loaded("locs", &path, rows, start.elapsed());
     locations
 }
 

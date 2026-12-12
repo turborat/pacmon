@@ -19,6 +19,8 @@ target/
 /pacmon.iml
 /AppDir/
 /*.AppImage
+/pacmon-armhf
 /.tools/
 /corps
 /locs
+/target

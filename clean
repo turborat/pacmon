@@ -1,3 +1,5 @@
-rm -fvr ~/.pacmon
-rm -fv pacmon pacmon-x86_64.AppImage 
+cargo clean
+#rm -fvr ~/.pacmon
+rm -fv pacmon pacmon-armhf 
+rm -fv pacmon*AppImage 
 rm -fv pacmon.log

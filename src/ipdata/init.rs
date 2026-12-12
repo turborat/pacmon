@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use zip::ZipArchive;
 
 use crate::etc::{init_logging, log};
-use crate::ipdata::pacmon_dir;
+use crate::ipdata::{pacmon_dir, with_commas};
 use crate::subnets::addr_to_int;
 
 #[derive(Default)]
@@ -155,12 +155,12 @@ pub fn init(logging: bool) -> Result<(), String> {
         report("none".to_string());
     }
     for (cat, n) in &stats.counts {
-        report(format!("  {} = {}", cat, n));
+        report(format!("  {} = {}", cat, with_commas(*n as u128)));
     }
     if stats.skipped.is_empty() {
         report_skip("skipped entries: none".to_string());
     } else {
-        report_skip(format!("skipped entries ({}):", stats.skipped.len()));
+        report_skip(format!("skipped entries ({}):", with_commas(stats.skipped.len() as u128)));
         for s in &stats.skipped {
             report_skip(format!("skipped {}", s));
         }
@@ -171,7 +171,7 @@ pub fn init(logging: bool) -> Result<(), String> {
     let (mut corps_written, mut corps_skipped) = (0u64, 0u64);
     let (mut loc_written, mut loc_skipped) = (0u64, 0u64);
     for (flow, f) in &stats.flows {
-        log(format!("  {}: processed={} written={} skipped={}", flow, f.processed, f.written, f.skipped));
+        log(format!("  {}: processed={} written={} skipped={}", flow, with_commas(f.processed as u128), with_commas(f.written as u128), with_commas(f.skipped as u128)));
         if flow.ends_with("-> corps") {
             corps_written += f.written;
             corps_skipped += f.skipped;
@@ -180,8 +180,8 @@ pub fn init(logging: bool) -> Result<(), String> {
             loc_skipped += f.skipped;
         }
     }
-    report_out(format!("wrote {} entries to corps (skipped {})", corps_written, corps_skipped));
-    report_out(format!("wrote {} entries to locs (skipped {})", loc_written, loc_skipped));
+    report_out(format!("wrote {} entries to corps (skipped {})", with_commas(corps_written as u128), with_commas(corps_skipped as u128)));
+    report_out(format!("wrote {} entries to locs (skipped {})", with_commas(loc_written as u128), with_commas(loc_skipped as u128)));
     Ok(())
 }
 
@@ -581,7 +581,7 @@ fn build_corps(zip_path: &Path, out_tmp: &Path, stats: &mut Stats) -> Result<(),
     }
     w.flush().map_err(|e| format!("write {}: {}", rel_path(out_tmp), e))?;
     report_ignored(&names, &used, zip_path, stats);
-    report(format!("corps rows written: {}", written));
+    report(format!("corps rows written: {}", with_commas(written as u128)));
     stats.inc("corps-rows-written");
     Ok(())
 }
@@ -731,7 +731,7 @@ fn load_country_fallback(
             "country fallback dictionary from {} entry {} ({} ids)",
             rel_path(zip_path),
             entry,
-            fallback.len()
+            with_commas(fallback.len() as u128)
         ));
     } else {
         stats.note(
@@ -923,7 +923,7 @@ fn build_locations(
     }
     w.flush().map_err(|e| format!("write {}: {}", rel_path(out_tmp), e))?;
     report_ignored(&names, &used, city_zip_path, stats);
-    report(format!("locs rows written: {}", written));
+    report(format!("locs rows written: {}", with_commas(written as u128)));
     Ok(())
 }
 
