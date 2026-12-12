@@ -102,9 +102,15 @@ fn pacmon_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+fn with_commas(n: u128) -> String {
+    if n < 1000 { n.to_string() }
+    else { format!("{},{:03}", with_commas(n / 1000), n % 1000) }
+}
+
 fn report_loaded(kind: &str, path: &Path, rows: usize, elapsed: Duration) {
     let msg = format!("loaded {} {} from {} in {} ms",
-                      rows, kind, path.display(), elapsed.as_millis());
+                      with_commas(rows as u128), kind, path.display(),
+                      with_commas(elapsed.as_millis()));
     if pacmon_dirs().iter().any(|dir| path.starts_with(dir)) {
         println!("{}", msg);
     }
@@ -312,6 +318,15 @@ mod tests {
     fn test_mask_width() {
         assert_eq!(32, mask_width(addr_to_int(&addr("8.8.8.8"))));      
         assert_eq!(128, mask_width(addr_to_int(&addr("2001:200:800::"))));      
+    }
+
+    #[test]
+    fn test_with_commas() {
+        assert_eq!("0", with_commas(0));
+        assert_eq!("999", with_commas(999));
+        assert_eq!("1,000", with_commas(1000));
+        assert_eq!("1,137,897", with_commas(1137897));
+        assert_eq!("5,841,025", with_commas(5841025u128));
     }
 
     #[test]
