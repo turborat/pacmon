@@ -13,8 +13,8 @@ if [ -z "${HOME:-}" ]; then
     exit 1
 fi
 csvdir="$HOME/.pacmon"
-if [ ! -f "$csvdir/corps" ] || [ ! -f "$csvdir/locs" ]; then
-    echo "corps/locs not found in ~/.pacmon; run pacmon -init first" >&2
+if [ ! -f "$csvdir/corps4" ] || [ ! -f "$csvdir/corps6" ] || [ ! -f "$csvdir/locs4" ] || [ ! -f "$csvdir/locs6" ]; then
+    echo "corps4/corps6/locs4/locs6 not found in ~/.pacmon; run pacmon -init first" >&2
     exit 1
 fi
 echo "csvs from $csvdir"
@@ -83,7 +83,7 @@ icon_opt=""
     --desktop-file "$appdir/usr/share/applications/pacmon.desktop" \
     $icon_opt
 mkdir -p "$appdir/usr/share/pacmon"
-cp "$csvdir/corps" "$csvdir/locs" "$appdir/usr/share/pacmon/"
+cp "$csvdir/corps4" "$csvdir/corps6" "$csvdir/locs4" "$csvdir/locs6" "$appdir/usr/share/pacmon/"
 ln -sf usr/share/icons/hicolor/256x256/apps/pacmon.png "$appdir/.DirIcon"
 
 out="pacmon-$arch.AppImage"

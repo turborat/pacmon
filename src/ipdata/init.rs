@@ -1,11 +1,12 @@
-// -init: rebuild corps and locs in ~/.pacmon from
+// -init: rebuild corps4/locs4 and corps6/locs6 in ~/.pacmon from
 // GeoLite2 CSV zip archives located anywhere under the current directory.
 //
 // * discovery is recursive and ignores date suffixes (_YYYYMMDD etc.) in
 //   both zip file names and zip entry names;
 // * zip entries are streamed through an in-memory reader -- nothing is
 //   ever extracted to disk;
-// * both IPv4 and IPv6 block files are used for both outputs;
+// * ipv4 and ipv6 block files are written to separate outputs
+//   (corps4/locs4 and corps6/locs6 respectively);
 // * data inconsistencies are non-fatal: skipped entries and
 //   inconsistencies go to stderr, everything else to stdout, and
 //   everything to pacmon.log only with -l.  only a
@@ -130,25 +131,31 @@ pub fn init(logging: bool) -> Result<(), String> {
     std::fs::create_dir_all(&out_dir)
         .map_err(|e| format!("cannot create {}: {}", out_dir.display(), e))?;
     report(format!(
-        "writing corps and locs to ~/.pacmon ({})",
+        "writing corps4/locs4 and corps6/locs6 to ~/.pacmon ({})",
         out_dir.display()
     ));
 
-    let corps_tmp = tmp_path(&out_dir, "corps");
-    let locations_tmp = tmp_path(&out_dir, "locs");
+    let corps4_tmp = tmp_path(&out_dir, "corps4");
+    let corps6_tmp = tmp_path(&out_dir, "corps6");
+    let locs4_tmp = tmp_path(&out_dir, "locs4");
+    let locs6_tmp = tmp_path(&out_dir, "locs6");
     let result = (|| -> Result<(), String> {
-        build_locations(&city_zip, country_zip.as_deref(), &locations_tmp, &mut stats)?;
-        build_corps(&asn_zip, &corps_tmp, &mut stats)?;
+        build_locs(&city_zip, country_zip.as_deref(), &locs4_tmp, &locs6_tmp, &mut stats)?;
+        build_corps(&asn_zip, &corps4_tmp, &corps6_tmp, &mut stats)?;
         Ok(())
     })();
     if let Err(e) = result {
-        let _ = std::fs::remove_file(&corps_tmp);
-        let _ = std::fs::remove_file(&locations_tmp);
+        let _ = std::fs::remove_file(&corps4_tmp);
+        let _ = std::fs::remove_file(&corps6_tmp);
+        let _ = std::fs::remove_file(&locs4_tmp);
+        let _ = std::fs::remove_file(&locs6_tmp);
         return Err(e);
     }
 
-    install(&corps_tmp, &out_dir.join("corps"))?;
-    install(&locations_tmp, &out_dir.join("locs"))?;
+    install(&corps4_tmp, &out_dir.join("corps4"))?;
+    install(&corps6_tmp, &out_dir.join("corps6"))?;
+    install(&locs4_tmp, &out_dir.join("locs4"))?;
+    install(&locs6_tmp, &out_dir.join("locs6"))?;
 
     report("summary of inconsistencies (category = count):".to_string());
     if stats.counts.is_empty() {
@@ -168,20 +175,30 @@ pub fn init(logging: bool) -> Result<(), String> {
     report("done".to_string());
 
     // detailed per-file counts: log only
-    let (mut corps_written, mut corps_skipped) = (0u64, 0u64);
-    let (mut loc_written, mut loc_skipped) = (0u64, 0u64);
+    let (mut corps4_written, mut corps4_skipped) = (0u64, 0u64);
+    let (mut corps6_written, mut corps6_skipped) = (0u64, 0u64);
+    let (mut loc4_written, mut loc4_skipped) = (0u64, 0u64);
+    let (mut loc6_written, mut loc6_skipped) = (0u64, 0u64);
     for (flow, f) in &stats.flows {
         log(format!("  {}: processed={} written={} skipped={}", flow, with_commas(f.processed as u128), with_commas(f.written as u128), with_commas(f.skipped as u128)));
-        if flow.ends_with("-> corps") {
-            corps_written += f.written;
-            corps_skipped += f.skipped;
-        } else if flow.ends_with("-> locs") {
-            loc_written += f.written;
-            loc_skipped += f.skipped;
+        if flow.ends_with("-> corps4") {
+            corps4_written += f.written;
+            corps4_skipped += f.skipped;
+        } else if flow.ends_with("-> corps6") {
+            corps6_written += f.written;
+            corps6_skipped += f.skipped;
+        } else if flow.ends_with("-> locs4") {
+            loc4_written += f.written;
+            loc4_skipped += f.skipped;
+        } else if flow.ends_with("-> locs6") {
+            loc6_written += f.written;
+            loc6_skipped += f.skipped;
         }
     }
-    report_out(format!("wrote {} entries to corps (skipped {})", with_commas(corps_written as u128), with_commas(corps_skipped as u128)));
-    report_out(format!("wrote {} entries to locs (skipped {})", with_commas(loc_written as u128), with_commas(loc_skipped as u128)));
+    report_out(format!("wrote {} entries to corps4 (skipped {})", with_commas(corps4_written as u128), with_commas(corps4_skipped as u128)));
+    report_out(format!("wrote {} entries to corps6 (skipped {})", with_commas(corps6_written as u128), with_commas(corps6_skipped as u128)));
+    report_out(format!("wrote {} entries to locs4 (skipped {})", with_commas(loc4_written as u128), with_commas(loc4_skipped as u128)));
+    report_out(format!("wrote {} entries to locs6 (skipped {})", with_commas(loc6_written as u128), with_commas(loc6_skipped as u128)));
     Ok(())
 }
 
@@ -511,25 +528,29 @@ fn parse_cidr(s: &str) -> Option<(u128, u32, bool, bool)> {
 
 // ---------------------------------------------------------------- corps
 
-fn build_corps(zip_path: &Path, out_tmp: &Path, stats: &mut Stats) -> Result<(), String> {
+fn build_corps(zip_path: &Path, out4_tmp: &Path, out6_tmp: &Path, stats: &mut Stats) -> Result<(), String> {
     let mut archive = open_zip(zip_path)?;
     let names = entry_names(&mut archive);
     let mut used: HashSet<String> = HashSet::new();
 
-    let out = File::create(out_tmp).map_err(|e| format!("cannot create {}: {}", rel_path(out_tmp), e))?;
-    let mut w = BufWriter::with_capacity(1 << 20, out);
-    writeln!(w, "addr,prefix_len,name").map_err(|e| format!("write {}: {}", rel_path(out_tmp), e))?;
+    let out4 = File::create(out4_tmp).map_err(|e| format!("cannot create {}: {}", rel_path(out4_tmp), e))?;
+    let mut w4 = BufWriter::with_capacity(1 << 20, out4);
+    writeln!(w4, "addr,prefix_len,name").map_err(|e| format!("write {}: {}", rel_path(out4_tmp), e))?;
+    let out6 = File::create(out6_tmp).map_err(|e| format!("cannot create {}: {}", rel_path(out6_tmp), e))?;
+    let mut w6 = BufWriter::with_capacity(1 << 20, out6);
+    writeln!(w6, "addr,prefix_len,name").map_err(|e| format!("write {}: {}", rel_path(out6_tmp), e))?;
 
-    let mut seen: HashSet<u128> = HashSet::new();
-    let mut written = 0u64;
+    let mut seen4: HashSet<u32> = HashSet::new();
+    let mut seen6: HashSet<u128> = HashSet::new();
+    let (mut written4, mut written6) = (0u64, 0u64);
 
-    for (want, fam) in [("geolite2-asn-blocks-ipv4", "IPv4"), ("geolite2-asn-blocks-ipv6", "IPv6")] {
+    for (want, fam, outname) in [("geolite2-asn-blocks-ipv4", "IPv4", "corps4"), ("geolite2-asn-blocks-ipv6", "IPv6", "corps6")] {
         let entry = find_entry(&names, want, zip_path, stats).ok_or_else(|| {
-            format!("required entry {} not found in {}; cannot build corps", want, rel_path(zip_path))
+            format!("required entry {} not found in {}; cannot build {}", want, rel_path(zip_path), outname)
         })?;
         used.insert(entry.clone());
-        report(format!("corps <- {} entry {}", rel_path(zip_path), entry));
-        stats.begin_flow(format!("{} entry {} -> corps", rel_path(zip_path), entry));
+        report(format!("{} <- {} entry {}", outname, rel_path(zip_path), entry));
+        stats.begin_flow(format!("{} entry {} -> {}", rel_path(zip_path), entry, outname));
 
         let zipfile = archive.by_name(&entry).map_err(|e| format!("cannot open entry {} in {}: {}", entry, rel_path(zip_path), e))?;
         let mut reader = BufReader::with_capacity(1 << 20, zipfile);
@@ -557,36 +578,50 @@ fn build_corps(zip_path: &Path, out_tmp: &Path, stats: &mut Stats) -> Result<(),
                 stats.skip("corps-empty-organization", format!("{} network={} ({}:{})", fam, f[i_net], entry, lineno));
                 continue;
             }
-            let (addr_int, prefix, _is6, host_bits) = match parse_cidr(&f[i_net]) {
+            let (addr_int, prefix, is6, host_bits) = match parse_cidr(&f[i_net]) {
                 Some(v) => v,
                 None => {
                     stats.skip("corps-bad-cidr", format!("{} network={:?} ({}:{})", fam, f[i_net], entry, lineno));
                     continue;
                 }
             };
+            if is6 != (fam == "IPv6") {
+                stats.skip("corps-wrong-family", format!("{} network={} is not {} ({}:{})", fam, f[i_net], fam, entry, lineno));
+                continue;
+            }
             if host_bits {
                 stats.bad("corps-host-bits-set", format!("{} network={} masked to {}/{} ({}:{})", fam, f[i_net], addr_int, prefix, entry, lineno));
             }
-            if !seen.insert(addr_int) {
+            let duplicate = if is6 { !seen6.insert(addr_int) } else { !seen4.insert(addr_int as u32) };
+            if duplicate {
                 stats.skip("corps-duplicate-network", format!("{} network={} duplicate of earlier row, first wins ({}:{})", fam, f[i_net], entry, lineno));
                 continue;
             }
-            writeln!(w, "{},{},{}", addr_int, prefix, csv_escape(org))
-                .map_err(|e| format!("write {}: {}", rel_path(out_tmp), e))?;
-            written += 1;
+            if is6 {
+                writeln!(w6, "{},{},{}", addr_int, prefix, csv_escape(org))
+                    .map_err(|e| format!("write {}: {}", rel_path(out6_tmp), e))?;
+                written6 += 1;
+            } else {
+                writeln!(w4, "{},{},{}", addr_int, prefix, csv_escape(org))
+                    .map_err(|e| format!("write {}: {}", rel_path(out4_tmp), e))?;
+                written4 += 1;
+            }
             stats.written_entry();
-            stats.inc(if _is6 { "corps-written-ipv6" } else { "corps-written-ipv4" });
+            stats.inc(if is6 { "corps-written-ipv6" } else { "corps-written-ipv4" });
         }
         stats.end_flow();
     }
-    w.flush().map_err(|e| format!("write {}: {}", rel_path(out_tmp), e))?;
+    w4.flush().map_err(|e| format!("write {}: {}", rel_path(out4_tmp), e))?;
+    w6.flush().map_err(|e| format!("write {}: {}", rel_path(out6_tmp), e))?;
     report_ignored(&names, &used, zip_path, stats);
-    report(format!("corps rows written: {}", with_commas(written as u128)));
-    stats.inc("corps-rows-written");
+    report(format!("corps4 rows written: {}", with_commas(written4 as u128)));
+    report(format!("corps6 rows written: {}", with_commas(written6 as u128)));
+    stats.inc("corps4-rows-written");
+    stats.inc("corps6-rows-written");
     Ok(())
 }
 
-// ---------------------------------------------------------------- locations
+// ---------------------------------------------------------------- locs
 
 // geoname_id -> (country_iso_code, city_name)
 type PlaceMap = HashMap<String, (String, String)>;
@@ -619,7 +654,7 @@ fn load_places(
         stats.processed_entry();
         let f = parse_csv_record(&line);
         if f.len() <= need {
-            stats.skip("locations-entry-malformed-row", format!("{} {}:{} field-count={} line={:?}", rel_path(zip_path), entry, lineno, f.len(), line));
+            stats.skip("locs-entry-malformed-row", format!("{} {}:{} field-count={} line={:?}", rel_path(zip_path), entry, lineno, f.len(), line));
             continue;
         }
         let city = i_city.map(|i| f[i].clone()).unwrap_or_default();
@@ -720,7 +755,7 @@ fn load_country_fallback(
         .cloned();
     if let Some(entry) = chosen {
         used.insert(entry.clone());
-        stats.begin_flow(format!("{} entry {} -> country fallback dictionary (locs)", rel_path(zip_path), entry));
+        stats.begin_flow(format!("{} entry {} -> country fallback dictionary (locs4/locs6)", rel_path(zip_path), entry));
         let loaded_res = load_places(&mut archive, zip_path, &entry, stats);
         stats.end_flow();
         let loaded = loaded_res?;
@@ -735,7 +770,7 @@ fn load_country_fallback(
         ));
     } else {
         stats.note(
-            "country-zip-no-locations-entry",
+            "country-zip-no-locs-entry",
             format!("{} contains no Country-Locations entry; no fallback dictionary", rel_path(zip_path)),
         );
     }
@@ -743,10 +778,11 @@ fn load_country_fallback(
     Ok(fallback)
 }
 
-fn build_locations(
+fn build_locs(
     city_zip_path: &Path,
     country_zip_path: Option<&Path>,
-    out_tmp: &Path,
+    out4_tmp: &Path,
+    out6_tmp: &Path,
     stats: &mut Stats,
 ) -> Result<(), String> {
     let mut archive = open_zip(city_zip_path)?;
@@ -762,7 +798,7 @@ fn build_locations(
     loc_entries.sort();
     if loc_entries.is_empty() {
         return Err(format!(
-            "no City-Locations entry found in {}; cannot build locs",
+            "no City-Locations entry found in {}; cannot build locs4/locs6",
             rel_path(city_zip_path)
         ));
     }
@@ -779,7 +815,7 @@ fn build_locations(
             e
         });
     used.insert(primary_entry.clone());
-    stats.begin_flow(format!("{} entry {} -> places dictionary (locs)", rel_path(city_zip_path), primary_entry));
+    stats.begin_flow(format!("{} entry {} -> places dictionary (locs4/locs6)", rel_path(city_zip_path), primary_entry));
     let places_res = load_places(&mut archive, city_zip_path, &primary_entry, stats);
     stats.end_flow();
     let places = places_res?;
@@ -804,20 +840,24 @@ fn build_locations(
     let country_fallback = load_country_fallback(country_zip_path, stats)?;
 
     // --- stream City blocks ---
-    let out = File::create(out_tmp).map_err(|e| format!("cannot create {}: {}", rel_path(out_tmp), e))?;
-    let mut w = BufWriter::with_capacity(1 << 20, out);
-    writeln!(w, "addr,prefix_len,country,city").map_err(|e| format!("write {}: {}", rel_path(out_tmp), e))?;
+    let out4 = File::create(out4_tmp).map_err(|e| format!("cannot create {}: {}", rel_path(out4_tmp), e))?;
+    let mut w4 = BufWriter::with_capacity(1 << 20, out4);
+    writeln!(w4, "addr,prefix_len,country,city").map_err(|e| format!("write {}: {}", rel_path(out4_tmp), e))?;
+    let out6 = File::create(out6_tmp).map_err(|e| format!("cannot create {}: {}", rel_path(out6_tmp), e))?;
+    let mut w6 = BufWriter::with_capacity(1 << 20, out6);
+    writeln!(w6, "addr,prefix_len,country,city").map_err(|e| format!("write {}: {}", rel_path(out6_tmp), e))?;
 
-    let mut seen: HashSet<u128> = HashSet::new();
-    let mut written = 0u64;
+    let mut seen4: HashSet<u32> = HashSet::new();
+    let mut seen6: HashSet<u128> = HashSet::new();
+    let (mut written4, mut written6) = (0u64, 0u64);
 
-    for (want, fam) in [("geolite2-city-blocks-ipv4", "IPv4"), ("geolite2-city-blocks-ipv6", "IPv6")] {
+    for (want, fam, outname) in [("geolite2-city-blocks-ipv4", "IPv4", "locs4"), ("geolite2-city-blocks-ipv6", "IPv6", "locs6")] {
         let entry = find_entry(&names, want, city_zip_path, stats).ok_or_else(|| {
-            format!("required entry {} not found in {}; cannot build locs", want, rel_path(city_zip_path))
+            format!("required entry {} not found in {}; cannot build {}", want, rel_path(city_zip_path), outname)
         })?;
         used.insert(entry.clone());
-        report(format!("locs <- {} entry {}", rel_path(city_zip_path), entry));
-        stats.begin_flow(format!("{} entry {} -> locs", rel_path(city_zip_path), entry));
+        report(format!("{} <- {} entry {}", outname, rel_path(city_zip_path), entry));
+        stats.begin_flow(format!("{} entry {} -> {}", rel_path(city_zip_path), entry, outname));
 
         let zipfile = archive
             .by_name(&entry)
@@ -841,21 +881,26 @@ fn build_locations(
             stats.processed_entry();
             let f = parse_csv_record(&line);
             if f.len() <= need {
-                stats.skip("locations-malformed-row", format!("{} {}:{} field-count={} line={:?}", rel_path(city_zip_path), entry, lineno, f.len(), line));
+                stats.skip("locs-malformed-row", format!("{} {}:{} field-count={} line={:?}", rel_path(city_zip_path), entry, lineno, f.len(), line));
                 continue;
             }
             let (addr_int, prefix, is6, host_bits) = match parse_cidr(&f[i_net]) {
                 Some(v) => v,
                 None => {
-                    stats.skip("locations-bad-cidr", format!("{} network={:?} ({}:{})", fam, f[i_net], entry, lineno));
+                    stats.skip("locs-bad-cidr", format!("{} network={:?} ({}:{})", fam, f[i_net], entry, lineno));
                     continue;
                 }
             };
-            if host_bits {
-                stats.bad("locations-host-bits-set", format!("{} network={} masked to {}/{} ({}:{})", fam, f[i_net], addr_int, prefix, entry, lineno));
+            if is6 != (fam == "IPv6") {
+                stats.skip("locs-wrong-family", format!("{} network={} is not {} ({}:{})", fam, f[i_net], fam, entry, lineno));
+                continue;
             }
-            if !seen.insert(addr_int) {
-                stats.skip("locations-duplicate-network", format!("{} network={} duplicate of earlier row, first wins ({}:{})", fam, f[i_net], entry, lineno));
+            if host_bits {
+                stats.bad("locs-host-bits-set", format!("{} network={} masked to {}/{} ({}:{})", fam, f[i_net], addr_int, prefix, entry, lineno));
+            }
+            let duplicate = if is6 { !seen6.insert(addr_int) } else { !seen4.insert(addr_int as u32) };
+            if duplicate {
+                stats.skip("locs-duplicate-network", format!("{} network={} duplicate of earlier row, first wins ({}:{})", fam, f[i_net], entry, lineno));
                 continue;
             }
 
@@ -863,7 +908,7 @@ fn build_locations(
             if geo.is_empty() {
                 let reg = i_reg.map(|i| f[i].clone()).unwrap_or_default();
                 stats.bad(
-                    "locations-empty-geoname-id-fallback",
+                    "locs-empty-geoname-id-fallback",
                     format!("{} network={} empty geoname_id, using registered_country_geoname_id={} ({}:{})", fam, f[i_net], reg, entry, lineno),
                 );
                 geo = reg;
@@ -873,7 +918,7 @@ fn build_locations(
                 Some((cc, city)) => {
                     if cc.is_empty() {
                         stats.skip(
-                            "locations-empty-country",
+                            "locs-empty-country",
                             format!("{} network={} geoname_id={} has empty country_iso_code in {} ({}:{})", fam, f[i_net], geo, primary_entry, entry, lineno),
                         );
                         continue;
@@ -883,14 +928,14 @@ fn build_locations(
                 None => match country_fallback.get(&geo) {
                     Some(cc) if !cc.is_empty() => {
                         stats.bad(
-                            "locations-geoname-resolved-via-country-fallback",
+                            "locs-geoname-resolved-via-country-fallback",
                             format!("{} network={} geoname_id={} not in {}; resolved via Country-Locations country={} ({}:{})", fam, f[i_net], geo, primary_entry, cc, entry, lineno),
                         );
                         Some((cc.clone(), String::new()))
                     }
                     _ => {
                         stats.skip(
-                            "locations-unresolved-geoname-id",
+                            "locs-unresolved-geoname-id",
                             format!("{} network={} geoname_id={} not found in {} ({}:{})", fam, f[i_net], geo, primary_entry, entry, lineno),
                         );
                         continue;
@@ -905,7 +950,7 @@ fn build_locations(
                     if let Some((rep_cc, _)) = places.map.get(rep) {
                         if *rep_cc != country {
                             stats.bad(
-                                "locations-represented-country-differs",
+                                "locs-represented-country-differs",
                                 format!("{} network={} geoname country={} represented_country_geoname_id={} country={}; using geoname country ({}:{})", fam, f[i_net], country, rep, rep_cc, entry, lineno),
                             );
                         }
@@ -913,17 +958,25 @@ fn build_locations(
                 }
             }
 
-            writeln!(w, "{},{},{},{}", addr_int, prefix, csv_escape(&country), csv_escape(&city))
-                .map_err(|e| format!("write {}: {}", rel_path(out_tmp), e))?;
-            written += 1;
+            if is6 {
+                writeln!(w6, "{},{},{},{}", addr_int, prefix, csv_escape(&country), csv_escape(&city))
+                    .map_err(|e| format!("write {}: {}", rel_path(out6_tmp), e))?;
+                written6 += 1;
+            } else {
+                writeln!(w4, "{},{},{},{}", addr_int, prefix, csv_escape(&country), csv_escape(&city))
+                    .map_err(|e| format!("write {}: {}", rel_path(out4_tmp), e))?;
+                written4 += 1;
+            }
             stats.written_entry();
-            stats.inc(if is6 { "locations-written-ipv6" } else { "locations-written-ipv4" });
+            stats.inc(if is6 { "locs-written-ipv6" } else { "locs-written-ipv4" });
         }
         stats.end_flow();
     }
-    w.flush().map_err(|e| format!("write {}: {}", rel_path(out_tmp), e))?;
+    w4.flush().map_err(|e| format!("write {}: {}", rel_path(out4_tmp), e))?;
+    w6.flush().map_err(|e| format!("write {}: {}", rel_path(out6_tmp), e))?;
     report_ignored(&names, &used, city_zip_path, stats);
-    report(format!("locs rows written: {}", with_commas(written as u128)));
+    report(format!("locs4 rows written: {}", with_commas(written4 as u128)));
+    report(format!("locs6 rows written: {}", with_commas(written6 as u128)));
     Ok(())
 }
 

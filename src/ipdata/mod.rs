@@ -1,8 +1,8 @@
 pub mod init;
 
-// Ipdata tables are corps and locs, (re)generated in
-// ~/.pacmon by `pacmon -init` -- see init.rs.  They are loaded at
-// runtime -- see load_corps / load_locations below.
+// ipdata tables are corps4/locs4 (ipv4) and corps6/locs6 (ipv6),
+// (re)generated in ~/.pacmon by `pacmon -init` -- see init.rs.
+// they are loaded at runtime -- see the load_* functions below.
 //
 // file search order for each CSV (resolved independently per file):
 //   1. ~/.pacmon/<file>   ($HOME/.pacmon)
@@ -19,57 +19,86 @@ use std::env;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::net::IpAddr;
+use std::net::IpAddr::{V4, V6};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use crate::etc::log;
-use crate::subnets::{addr_to_int};
 
 pub struct IpData {
-    corps: BTreeMap<u128, Corp>,
-    locations: BTreeMap<u128, Location>,
+    corps4: BTreeMap<u32, Corp<u32>>,
+    corps6: BTreeMap<u128, Corp<u128>>,
+    locs4: BTreeMap<u32, Loc<u32>>,
+    locs6: BTreeMap<u128, Loc<u128>>,
 }
 
-pub struct Corp {
-    pub bit_mask: u128,
+pub struct Corp<M> {
+    pub bit_mask: M,
     pub name: String
 }
 
-pub struct Location {
-    pub bit_mask: u128,
+pub struct Loc<M> {
+    pub bit_mask: M,
     pub city: String,
     pub country: String
 }
 
 impl IpData {
     pub fn new() -> Self {
-        if pacmon_dirs().iter().any(|dir| find_ipdata_file("corps").starts_with(dir)) {
+        if pacmon_dirs().iter().any(|dir| find_ipdata_file("corps4").starts_with(dir)) {
             println!("initializing from ~/.pacmon");
         }
         else {
             println!("initializing");
         }
 
-        let corps = load_corps();
-        let locs = load_locations();
-
-        IpData { corps, locations: locs }
+        IpData {
+            corps4: load_corps4(),
+            corps6: load_corps6(),
+            locs4: load_locs4(),
+            locs6: load_locs6(),
+        }
     }
 
     pub fn company(&self, addr:&IpAddr) -> Option<String> {
-        let ip_int = addr_to_int(addr);
-        if let Some((&subnet, corp)) = self.corps.range(..=ip_int).next_back() {
-            if same_subnet(ip_int, subnet, corp.bit_mask) {
-              return Some(corp.name.to_string());
-            } 
+        match addr {
+            V4(v4) => {
+                let ip_int = u32::from(*v4);
+                if let Some((&subnet, corp)) = self.corps4.range(..=ip_int).next_back() {
+                    if same_subnet4(ip_int, subnet, corp.bit_mask) {
+                      return Some(corp.name.to_string());
+                    }
+                }
+            }
+            V6(v6) => {
+                let ip_int = u128::from(*v6);
+                if let Some((&subnet, corp)) = self.corps6.range(..=ip_int).next_back() {
+                    if same_subnet6(ip_int, subnet, corp.bit_mask) {
+                      return Some(corp.name.to_string());
+                    }
+                }
+            }
         }
         None
     }
 
+    // country code //
     pub fn cc(&self, addr:&IpAddr) -> String {
-        let ip_int = addr_to_int(addr);
-        if let Some((&subnet, location)) = self.locations.range(..=ip_int).next_back() {
-            if same_subnet(ip_int, subnet, location.bit_mask) {
-              return location.country.to_string();
+        match addr {
+            V4(v4) => {
+                let ip_int = u32::from(*v4);
+                if let Some((&subnet, loc)) = self.locs4.range(..=ip_int).next_back() {
+                    if same_subnet4(ip_int, subnet, loc.bit_mask) {
+                      return loc.country.to_string();
+                    }
+                }
+            }
+            V6(v6) => {
+                let ip_int = u128::from(*v6);
+                if let Some((&subnet, loc)) = self.locs6.range(..=ip_int).next_back() {
+                    if same_subnet6(ip_int, subnet, loc.bit_mask) {
+                      return loc.country.to_string();
+                    }
+                }
             }
         }
         "?".to_string()
@@ -167,7 +196,7 @@ fn parse_corp_line(line: &str) -> Result<(u128, u32, String), String> {
 }
 
 // locs: addr,prefix_len,country,city   ("city" may be quoted and contain commas)
-fn parse_location_line(line: &str) -> Result<(u128, u32, String, String), String> {
+fn parse_loc_line(line: &str) -> Result<(u128, u32, String, String), String> {
     let mut parts = line.splitn(4, ',');
     let addr: u128 = parts.next().ok_or("missing addr")?
         .trim().parse().map_err(|e| format!("bad addr: {}", e))?;
@@ -178,12 +207,12 @@ fn parse_location_line(line: &str) -> Result<(u128, u32, String, String), String
     Ok((addr, prefix_len, country, city))
 }
 
-fn load_corps() -> BTreeMap<u128, Corp> {
-    let path = find_ipdata_file("corps");
+// stream one ipdata file, calling handle() for each data row
+fn load_file(filename: &str, mut handle: impl FnMut(&str, usize, &Path)) {
+    let path = find_ipdata_file(filename);
     let start = Instant::now();
     let file = File::open(&path)
         .unwrap_or_else(|e| panic!("failed to open {}: {}", path.display(), e));
-    let mut corps: BTreeMap<u128, Corp> = BTreeMap::new();
     let mut rows = 0usize;
     let mut reader = BufReader::with_capacity(1024 * 1024, file);
     let mut buf = String::new();
@@ -193,65 +222,103 @@ fn load_corps() -> BTreeMap<u128, Corp> {
         lineno += 1;
         let text = buf.trim_end_matches(&['\n', '\r'][..]);
         if !(lineno == 1 && text.starts_with("addr,")) && !text.is_empty() {
-            let (addr, prefix_len, name) = parse_corp_line(text)
-                .unwrap_or_else(|e| panic!("{}:{}: {}: {:?}", path.display(), lineno, e, text));
             rows += 1;
-            corps.insert(addr, Corp {
-                bit_mask: bit_mask(prefix_len, mask_width(addr)),
-                name,
-            });
+            handle(text, lineno, &path);
         }
         buf.clear();
     }
-    report_loaded("corps", &path, rows, start.elapsed());
+    report_loaded(filename, &path, rows, start.elapsed());
+}
+
+fn addr4(addr: u128, prefix_len: u32, path: &Path, lineno: usize) -> u32 {
+    if prefix_len > 32 {
+        panic!("{}:{}: ipv4 prefix_len {} > 32", path.display(), lineno, prefix_len);
+    }
+    addr.try_into()
+        .unwrap_or_else(|_| panic!("{}:{}: addr {} does not fit ipv4", path.display(), lineno, addr))
+}
+
+fn check_prefix6(prefix_len: u32, path: &Path, lineno: usize) {
+    if prefix_len > 128 {
+        panic!("{}:{}: ipv6 prefix_len {} > 128", path.display(), lineno, prefix_len);
+    }
+}
+
+fn load_corps4() -> BTreeMap<u32, Corp<u32>> {
+    let mut corps: BTreeMap<u32, Corp<u32>> = BTreeMap::new();
+    load_file("corps4", |text, lineno, path| {
+        let (addr, prefix_len, name) = parse_corp_line(text)
+            .unwrap_or_else(|e| panic!("{}:{}: {}: {:?}", path.display(), lineno, e, text));
+        corps.insert(addr4(addr, prefix_len, path, lineno), Corp {
+            bit_mask: bit_mask4(prefix_len),
+            name,
+        });
+    });
     corps
 }
 
-fn load_locations() -> BTreeMap<u128, Location> {
-    let path = find_ipdata_file("locs");
-    let start = Instant::now();
-    let file = File::open(&path)
-        .unwrap_or_else(|e| panic!("failed to open {}: {}", path.display(), e));
-    let mut locations: BTreeMap<u128, Location> = BTreeMap::new();
-    let mut rows = 0usize;
-    let mut reader = BufReader::with_capacity(1024 * 1024, file);
-    let mut buf = String::new();
-    let mut lineno = 0usize;
-    while reader.read_line(&mut buf)
-        .unwrap_or_else(|e| panic!("failed to read {}: {}", path.display(), e)) > 0 {
-        lineno += 1;
-        let text = buf.trim_end_matches(&['\n', '\r'][..]);
-        if !(lineno == 1 && text.starts_with("addr,")) && !text.is_empty() {
-            let (addr, prefix_len, country, city) = parse_location_line(text)
-                .unwrap_or_else(|e| panic!("{}:{}: {}: {:?}", path.display(), lineno, e, text));
-            rows += 1;
-            locations.insert(addr, Location {
-                bit_mask: bit_mask(prefix_len, mask_width(addr)),
-                country,
-                city,
-            });
-        }
-        buf.clear();
-    }
-    report_loaded("locs", &path, rows, start.elapsed());
-    locations
+fn load_corps6() -> BTreeMap<u128, Corp<u128>> {
+    let mut corps: BTreeMap<u128, Corp<u128>> = BTreeMap::new();
+    load_file("corps6", |text, lineno, path| {
+        let (addr, prefix_len, name) = parse_corp_line(text)
+            .unwrap_or_else(|e| panic!("{}:{}: {}: {:?}", path.display(), lineno, e, text));
+        check_prefix6(prefix_len, path, lineno);
+        corps.insert(addr, Corp {
+            bit_mask: bit_mask6(prefix_len),
+            name,
+        });
+    });
+    corps
 }
 
-fn bit_mask(bits:u32, width:u32) -> u128 {
-  if bits > width {
-    panic!("this should never happen");
+fn load_locs4() -> BTreeMap<u32, Loc<u32>> {
+    let mut locs: BTreeMap<u32, Loc<u32>> = BTreeMap::new();
+    load_file("locs4", |text, lineno, path| {
+        let (addr, prefix_len, country, city) = parse_loc_line(text)
+            .unwrap_or_else(|e| panic!("{}:{}: {}: {:?}", path.display(), lineno, e, text));
+        locs.insert(addr4(addr, prefix_len, path, lineno), Loc {
+            bit_mask: bit_mask4(prefix_len),
+            country,
+            city,
+        });
+    });
+    locs
+}
+
+fn load_locs6() -> BTreeMap<u128, Loc<u128>> {
+    let mut locs: BTreeMap<u128, Loc<u128>> = BTreeMap::new();
+    load_file("locs6", |text, lineno, path| {
+        let (addr, prefix_len, country, city) = parse_loc_line(text)
+            .unwrap_or_else(|e| panic!("{}:{}: {}: {:?}", path.display(), lineno, e, text));
+        check_prefix6(prefix_len, path, lineno);
+        locs.insert(addr, Loc {
+            bit_mask: bit_mask6(prefix_len),
+            country,
+            city,
+        });
+    });
+    locs
+}
+
+fn bit_mask4(bits: u32) -> u32 {
+  assert!(bits <= 32);
+  (((1u64 << bits) - 1) << (32 - bits)) as u32
+}
+
+fn bit_mask6(bits: u32) -> u128 {
+  assert!(bits <= 128);
+  match bits {
+    0 => 0,
+    128 => u128::MAX,
+    _ => ((1u128 << bits) - 1) << (128 - bits),
   }
-  ((1u128 << bits) - 1).wrapping_shl(width-bits)
 }
 
-fn mask_width(addr_int:u128) -> u32 {
-  match addr_int <= 0xFFFFFFFF {
-    true => 32,
-    false => 128
-  }
+fn same_subnet4(addr_int: u32, subnet_int: u32, mask: u32) -> bool {
+  addr_int & mask == subnet_int & mask
 }
 
-fn same_subnet(addr_int:u128, subnet_int:u128, mask:u128) -> bool {
+fn same_subnet6(addr_int: u128, subnet_int: u128, mask: u128) -> bool {
   addr_int & mask == subnet_int & mask
 }
 
@@ -270,9 +337,11 @@ mod tests {
             ("192.0.2.7", 32, "Single Host"),
             ("223.255.254.0", 24, "MARINA BAY SANDS PTE LTD"),
             ("2001:db8::", 32, "Documentation"),
+            ("::808:800", 128, "LowV6"),
         ], &[
             ("1.0.0.0", 24, "AU", ""),
             ("8.8.8.0", 21, "US", ""),
+            ("2001:db8::", 32, "ZZ", ""),
         ])
     }
 
@@ -297,31 +366,32 @@ mod tests {
         assert_eq!(None, ipdata.company(&addr("192.0.2.8")));
         assert_eq!("Documentation", ipdata.company(&addr("2001:db8::1")).unwrap());
         assert_eq!(None, ipdata.company(&addr("2001:db9::1")));
+        assert_eq!("LowV6", ipdata.company(&addr("::808:800")).unwrap());
+        assert_eq!(None, ipdata.company(&addr("::808:801")));
     }
 
     #[test]
-    fn test_location() {
+    fn test_locs() {
         let ipdata = test_data();
         assert_eq!("US", ipdata.cc(&addr("8.8.8.8")));
         assert_eq!("US", ipdata.cc(&addr("8.8.11.8")));
         assert_eq!("AU", ipdata.cc(&addr("1.0.0.5")));
         assert_eq!("?", ipdata.cc(&addr("9.9.9.9")));
+        assert_eq!("ZZ", ipdata.cc(&addr("2001:db8::1")));
+        assert_eq!("?", ipdata.cc(&addr("2001:db9::1")));
+        assert_eq!("?", ipdata.cc(&addr("::808:800")));
     }
 
     #[test]
     fn test_bit_mask() {
-      assert_eq!("0", format!("{:b}", bit_mask(0, 32)));
-      assert_eq!("10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", format!("{:b}", bit_mask(1, 128)));
-      assert_eq!("11111111111111111111111111111111000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", format!("{:b}", bit_mask(32, 128)));
-      assert_eq!("1100", format!("{:b}", bit_mask(2, 4)));
-      assert_eq!("11000000", format!("{:b}", bit_mask(2, 8)));
-      assert_eq!("11110000", format!("{:b}", bit_mask(4, 8)));
-    }
-
-    #[test]
-    fn test_mask_width() {
-        assert_eq!(32, mask_width(addr_to_int(&addr("8.8.8.8"))));      
-        assert_eq!(128, mask_width(addr_to_int(&addr("2001:200:800::"))));      
+      assert_eq!(0, bit_mask4(0));
+      assert_eq!(0x80000000, bit_mask4(1));
+      assert_eq!(0xFFFFFF00, bit_mask4(24));
+      assert_eq!(u32::MAX, bit_mask4(32));
+      assert_eq!(0, bit_mask6(0));
+      assert_eq!(1u128 << 127, bit_mask6(1));
+      assert_eq!(0xFFFFFFFF000000000000000000000000, bit_mask6(32));
+      assert_eq!(u128::MAX, bit_mask6(128));
     }
 
     #[test]
@@ -346,16 +416,16 @@ mod tests {
         let (_, _, name) = parse_corp_line("1,24,\"a \"\"quoted\"\" name\"").unwrap();
         assert_eq!("a \"quoted\" name", name);
 
-        // locations: empty city, and city containing a comma
+        // locs: empty city, and city containing a comma
         let (addr, prefix_len, country, city) =
-            parse_location_line("16777472,24,CN,").unwrap();
+            parse_loc_line("16777472,24,CN,").unwrap();
         assert_eq!(16777472, addr);
         assert_eq!(24, prefix_len);
         assert_eq!("CN", country);
         assert_eq!("", city);
 
         let (_, _, country, city) =
-            parse_location_line("1,24,US,\"Some City, ST\"").unwrap();
+            parse_loc_line("1,24,US,\"Some City, ST\"").unwrap();
         assert_eq!("US", country);
         assert_eq!("Some City, ST", city);
     }
@@ -364,24 +434,35 @@ mod tests {
 #[cfg(test)]
 impl IpData {
     // test-only: build from hardcoded rows, no file reads
-    pub fn from_rows(corps: &[(&str, u32, &str)], locations: &[(&str, u32, &str, &str)]) -> Self {
-        let mut corps_map = BTreeMap::new();
+    pub fn from_rows(corps: &[(&str, u32, &str)], locs: &[(&str, u32, &str, &str)]) -> Self {
+        let (mut corps4, mut corps6) = (BTreeMap::new(), BTreeMap::new());
         for (ip, prefix, name) in corps {
-            let addr_int = addr_to_int(&ip.parse::<IpAddr>().unwrap());
-            corps_map.insert(addr_int, Corp {
-                bit_mask: bit_mask(*prefix, mask_width(addr_int)),
-                name: name.to_string(),
-            });
+            match ip.parse::<IpAddr>().unwrap() {
+                V4(v4) => { corps4.insert(u32::from(v4), Corp {
+                    bit_mask: bit_mask4(*prefix),
+                    name: name.to_string(),
+                }); }
+                V6(v6) => { corps6.insert(u128::from(v6), Corp {
+                    bit_mask: bit_mask6(*prefix),
+                    name: name.to_string(),
+                }); }
+            }
         }
-        let mut loc_map = BTreeMap::new();
-        for (ip, prefix, country, city) in locations {
-            let addr_int = addr_to_int(&ip.parse::<IpAddr>().unwrap());
-            loc_map.insert(addr_int, Location {
-                bit_mask: bit_mask(*prefix, mask_width(addr_int)),
-                country: country.to_string(),
-                city: city.to_string(),
-            });
+        let (mut locs4, mut locs6) = (BTreeMap::new(), BTreeMap::new());
+        for (ip, prefix, country, city) in locs {
+            match ip.parse::<IpAddr>().unwrap() {
+                V4(v4) => { locs4.insert(u32::from(v4), Loc {
+                    bit_mask: bit_mask4(*prefix),
+                    country: country.to_string(),
+                    city: city.to_string(),
+                }); }
+                V6(v6) => { locs6.insert(u128::from(v6), Loc {
+                    bit_mask: bit_mask6(*prefix),
+                    country: country.to_string(),
+                    city: city.to_string(),
+                }); }
+            }
         }
-        IpData { corps: corps_map, locations: loc_map }
+        IpData { corps4, corps6, locs4, locs6 }
     }
 }
