@@ -37,7 +37,7 @@ impl UI {
     pub fn init() -> Self {
         set_panic_hook();
         UI {
-            redraw_interval: 4000,
+            redraw_interval: 1000,
             start_time: millitime(),
             last_draw: 0,
             last_cols: 0,
@@ -105,10 +105,6 @@ impl UI {
         }
 
         let now = millitime();
-
-        if now - self.start_time < 5000 {
-            return now - self.last_draw > 99;
-        }
 
         if now - self.last_draw > self.redraw_interval {
             return true;
