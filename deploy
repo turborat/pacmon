@@ -1,5 +1,0 @@
-set -e
-set -x
-[[ -e ~/.pacmon ]] || cargo run -- -init
-./appimage.sh 
-scp pacmon-x86_64.AppImage wm:local
