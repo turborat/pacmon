@@ -61,6 +61,8 @@ pub fn run(args: HashSet<String>) {
         }
     };
 
+    println!("using device: {}", dev.name);
+
     io::stdout().flush().unwrap();
     let mut resolver = Resolver::new();
 

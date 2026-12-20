@@ -5,7 +5,7 @@ mod stats;
 
 use std::{panic};
 use std::backtrace::Backtrace;
-use std::cmp::{max, min, Ordering};
+use std::cmp::{max, Ordering};
 use std::collections::{BTreeMap, HashMap};
 
 use ncurses::*;
@@ -59,14 +59,14 @@ impl UI {
         curs_set(CURSOR_VISIBILITY::CURSOR_INVISIBLE);
         refresh();
 
-        self.register_cmd('q', "quit",    |_ui| shutdown(0, "bye".to_string()));
-        self.register_cmd('h', "help",    |ui| ui.help = ! ui.help);
-        self.register_cmd('?', "help",    |ui| ui.help = ! ui.help);
-        self.register_cmd('r', "resolve ip's", |ui| ui.resolve = ! ui.resolve);
-        self.register_cmd(' ', "pause",   |ui| ui.paused = ! ui.paused);
-        self.register_cmd('t', "trim",    |ui| ui.widths.clear() );
-        self.register_cmd('s', "sort time/total",    |ui| ui.sort_by = (ui.sort_by + 1) % 2);
-        self.register_cmd('c', "corporate mode",   |ui| {
+        self.register_cmd('q', "quit",            |_ui| shutdown(0, "bye".to_string()));
+        self.register_cmd('h', "help",            |ui| ui.help = ! ui.help);
+        self.register_cmd('?', "help",            |ui| ui.help = ! ui.help);
+        self.register_cmd('r', "resolve ip's",    |ui| ui.resolve = ! ui.resolve);
+        self.register_cmd(' ', "pause",           |ui| ui.paused = ! ui.paused);
+        self.register_cmd('t', "trim",            |ui| ui.widths.clear() );
+        self.register_cmd('s', "sort time/total", |ui| ui.sort_by = (ui.sort_by + 1) % 2);
+        self.register_cmd('c', "corporate mode",  |ui| {
             ui.corp_mode = ! ui.corp_mode;
             ui.widths.clear();
         });
@@ -106,7 +106,7 @@ impl UI {
 
         let now = millitime();
 
-        if now - self.last_draw > self.redraw_interval {
+        if now - self.last_draw >= self.redraw_interval {
             return true;
         }
 
@@ -198,19 +198,15 @@ fn print_footer(ui:&UI, q_depth: u64, dropped: u64, cols: i32) {
     attroff(A_REVERSE);
 }
 
-fn print_matrix(matrix: &mut Vec<Vec<Cell>>, widths: &mut Vec<i16>) {
-    for i in 0..matrix.len() {
-        let row = matrix.get(i).unwrap();
+fn print_matrix(matrix: &mut [Vec<Cell>], widths: &mut [i16]) {
+    for (i, row) in matrix.iter().enumerate() {
         let mut x = 0i32;
         let y = i;
 
-        for j in 0..row.len() {
-            let cell = row.get(j).unwrap();
-            let width = widths.get(j).unwrap();
-
+        for (cell, width) in row.iter().zip(widths.iter()) {
             let mut offset = match cell.justify {
                 LHS => 0i32,
-                RHS => (width - cell.width()) as i32
+                RHS => (*width - cell.width()) as i32
             };
 
             // if we overshoot on the LHS we truncate (left) //
@@ -303,22 +299,20 @@ fn pad(n:i32) {
     }
 }
 
-fn compute_widths(matrix:&Vec<Vec<Cell>>, prev_widths:&Vec<i16>) -> Vec<i16> {
+fn compute_widths(matrix:&[Vec<Cell>], prev_widths:&[i16]) -> Vec<i16> {
     let mut ret:Vec<i16> = Vec::new();
-    for i in 0..matrix.len() {
-        for j in 0..matrix.get(i).unwrap().len() {
-            let cell = matrix.get(i).unwrap().get(j).unwrap();
-            match ret.get(j) {
-                Some(len) => ret[j] = max(cell.width(), *len),
-                None => ret.insert(j, cell.width())
+
+    for row in matrix {
+        for (j, cell) in row.iter().enumerate() {
+            match ret.get_mut(j) {
+                Some(len) => *len = max(cell.width(), *len),
+                None => ret.push(cell.width())
             }
         }
     }
 
-    for i in 0..min(prev_widths.len(), ret.len()) {
-        if ret[i] < prev_widths[i] {
-            ret[i] = prev_widths[i];
-        }
+    for (width, prev) in ret.iter_mut().zip(prev_widths.iter()) {
+        *width = max(*width, *prev);
     }
 
     ret
@@ -429,6 +423,7 @@ mod tests {
         /* jagged data shouldn't be allowed really */
         matrix.push(vec![Cell::new(RHS, "aaa")]);
         assert_eq!(vec![3, 1], compute_widths(&matrix, &vec![]));
+        assert_eq!(vec![3, 5], compute_widths(&matrix, &vec![2, 5, 9]));
     }
 
     #[test]

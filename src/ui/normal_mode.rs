@@ -30,13 +30,12 @@ pub(crate) fn print(ui: &mut UI, pac_vec: &Vec<PacStream>, q_depth: u64, dropped
 
     print_footer(ui, q_depth, dropped, COLS());
 
-
     ui.store_widths(&widths);
 }
 
 fn hack_widths(widths: &mut Vec<i16>) {
     let cols = COLS();
-    if cols < 1 { // sometimes it is 0 at startup
+    if cols == 0 {
         return;
     }
 
