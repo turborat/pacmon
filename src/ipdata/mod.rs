@@ -44,6 +44,7 @@ pub struct Loc<M> {
 
 impl IpData {
     pub fn new() -> Self {
+        println!("pacmon built @ {}", env!("PACMON_BUILT_AT"));
         if pacmon_dirs().iter().any(|dir| find_ipdata_file("corps4").starts_with(dir)) {
             println!("initializing from ~/.pacmon");
         }

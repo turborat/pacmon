@@ -36,8 +36,12 @@ get_tool() {
 }
 get_tool appimagetool-x86_64.AppImage \
     https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+# static (musl) runtime from AppImage/type2-runtime: libfuse is statically
+# linked, so no system libfuse2 is dlopen()ed. the old AppImageKit runtime
+# dlopens the system libfuse.so.2 and breaks on trixie (libfuse2t64's
+# 64-bit-time stat ABI mismatch -> FUSE files report size 0 -> execv ENOEXEC)
 get_tool runtime-armhf \
-    https://github.com/AppImage/AppImageKit/releases/download/continuous/runtime-armhf
+    https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-armhf
 export APPIMAGE_EXTRACT_AND_RUN=1
 
 # stage appdir on local fs (appimage needs symlinks: apprun, .diricon)
